@@ -1,11 +1,13 @@
 # DaisText
 
 A native Windows DAISY-to-text converter written in Go. Windows 10/11 x64;
-ARM64 Windows can use x64 emulation. Document conversion happens locally.
+ARM64 Windows can use x64 emulation. Text, PDF, and braille exports run locally.
+Speech export uses a configured provider.
 
 DaisText source and documentation are available under the [MIT License](LICENSE).
 Bundled tools and dependencies retain the licenses listed in
-[Third-party notices](THIRD-PARTY-NOTICES.md). **About** shows the running version.
+[Third-party notices](THIRD-PARTY-NOTICES.md). **Help → About DaisText** shows
+the running version.
 
 ## Use
 
@@ -60,9 +62,9 @@ the current user's Windows Downloads Known Folder, including redirected folders.
 Change it using Settings, Browse or Use Downloads. Saving a particular conversion
 elsewhere does not change that configured default.
 
-For text-to-speech tools, enable **Normalize English exports for speech** in
-Settings. It is off by default and applies to English TXT, Markdown, HTML, and
-PDF exports. For example, `Dr. Lee paid $1.50` becomes
+For text-to-speech tools, enable **Normalize English text for speech** in
+Settings. It is off by default and applies to English TXT, Markdown, HTML, PDF,
+and WAV exports. For example, `Dr. Lee paid $1.50` becomes
 `Doctor Lee paid one dollar and fifty cents`. The rules also expand dates, times,
 phone numbers, email addresses, and common initialisms. The CLI uses the saved
 setting and accepts `-normalize-for-speech` or `-normalize-for-speech=false` to
@@ -78,6 +80,42 @@ it reopens following an in-app update. It also clears old cached installers from
 `%LOCALAPPDATA%\DaisText\updates` on startup.
 PDF conversion workspaces use `%LOCALAPPDATA%\DaisText\temp` and are deleted after
 conversion or cancellation. Uninstall also removes workspaces abandoned by a crash.
+
+## Keyboard commands
+
+Focus starts on the first visible Open button. After a book loads, focus moves
+to the section tree. The File, Navigate and Tools menus list the shortcuts.
+
+| Shortcut | Command |
+| --- | --- |
+| Ctrl+O | Open ZIP |
+| Ctrl+Shift+O | Open DAISY folder |
+| F6 / Shift+F6 | Focus sections / preview |
+| Ctrl+Shift+F | Focus output format |
+| Ctrl+Shift+A / Ctrl+Shift+N | Select / clear all sections |
+| Ctrl+E | Convert selected sections to a document |
+| Ctrl+Shift+E | Convert selected sections to speech |
+| Ctrl+Shift+S | Open Settings |
+
+## Convert to speech
+
+Open **Tools → Speech settings** to set an API endpoint, model and API key.
+Leave the endpoint blank for OpenAI, which requires an API key and defaults to
+`gpt-realtime-2.1-mini`. For a custom server such as vLLM-Omni, enter its API
+base URL, for example `http://localhost:8000/v1`. DaisText uses
+`POST /v1/audio/speech` for custom servers. Leave the model and key blank if the
+server provides a default model and accepts unauthenticated requests. Windows
+encrypts the saved key for your account.
+
+Choose **Convert to speech** after selecting sections. **Refresh voices**
+fetches the current list from custom servers that implement `GET /v1/audio/voices`.
+You can also type a voice name or leave it blank to use the provider default.
+DaisText sends the selected text to the configured provider and saves
+AI-generated audio as a single WAV file.
+
+The progress dialog reports the current part and total. Press Alt+P to focus the
+progress field or Esc to cancel. A canceled or failed conversion leaves any
+existing output file intact.
 
 ## Build and package
 

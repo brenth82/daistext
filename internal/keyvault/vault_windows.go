@@ -9,9 +9,9 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
+	"github.com/brenth82/daistext/internal/dpapi"
 	"os"
 	"path/filepath"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -22,28 +22,6 @@ func DefaultPath() (string, error) {
 		return "", e
 	}
 	return filepath.Join(dir, "DaisTextPublisher", "update-signing-key.dpapi"), nil
-}
-
-func protect(data []byte, decrypt bool) ([]byte, error) {
-	if len(data) == 0 {
-		return nil, fmt.Errorf("empty key data")
-	}
-	in := windows.DataBlob{Size: uint32(len(data)), Data: &data[0]}
-	var out windows.DataBlob
-	var e error
-	if decrypt {
-		e = windows.CryptUnprotectData(&in, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out)
-	} else {
-		e = windows.CryptProtectData(&in, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out)
-	}
-	if e != nil {
-		return nil, e
-	}
-	defer windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data)))
-	raw := unsafe.Slice(out.Data, int(out.Size))
-	result := append([]byte(nil), raw...)
-	clear(raw)
-	return result, nil
 }
 
 func privateDirectory(dir string) error {
@@ -70,7 +48,7 @@ func Load(filename string) (ed25519.PrivateKey, error) {
 	if e != nil {
 		return nil, e
 	}
-	key, e := protect(b, true)
+	key, e := dpapi.Protect(b, true)
 	if e != nil {
 		return nil, fmt.Errorf("decrypt publisher key using its original Windows account: %w", e)
 	}
@@ -95,7 +73,7 @@ func Create(filename string) (ed25519.PrivateKey, error) {
 	if e != nil {
 		return nil, e
 	}
-	encrypted, e := protect(key, false)
+	encrypted, e := dpapi.Protect(key, false)
 	if e != nil {
 		clear(key)
 		return nil, e

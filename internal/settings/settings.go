@@ -8,7 +8,14 @@ import (
 	"path/filepath"
 )
 
+type SpeechSettings struct {
+	Endpoint     string `json:"endpoint,omitempty"`
+	Model        string `json:"model,omitempty"`
+	ProtectedKey []byte `json:"protectedKey,omitempty"`
+}
+
 type Settings struct {
+	Speech           SpeechSettings `json:"speech,omitzero"`
 	AutoUpdate       bool           `json:"autoUpdate"`
 	ShowZIPImport    bool           `json:"showZipImport"`
 	ShowFolderImport bool           `json:"showFolderImport"`

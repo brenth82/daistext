@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/brenth82/daistext/internal/dpapi"
 )
 
 func TestEncryptedKeyRecovery(t *testing.T) {
@@ -35,7 +37,7 @@ func TestEncryptedKeyRecovery(t *testing.T) {
 		t.Fatal("reprovisioning rotated the key")
 	}
 	disk[len(disk)/2] ^= 1
-	if _, e := protect(disk, true); e == nil {
+	if _, e := dpapi.Protect(disk, true); e == nil {
 		t.Fatal("accepted a damaged encrypted backup")
 	}
 }

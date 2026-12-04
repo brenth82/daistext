@@ -18,6 +18,7 @@ import (
 	"github.com/brenth82/daistext/internal/update"
 	"github.com/lxn/walk"
 	. "github.com/lxn/walk/declarative"
+	"github.com/lxn/win"
 	"golang.org/x/sys/windows"
 )
 
@@ -33,6 +34,9 @@ type app struct {
 	status                                     *walk.Label
 	format                                     *walk.ComboBox
 	open, openZIP, convert, check, preferences *walk.PushButton
+	speak                                      *walk.PushButton
+	commands                                   [5]*walk.Action
+	bookCommands                               [7]*walk.Action
 	model                                      *sectionsModel
 	settings                                   settings.Settings
 	ctx                                        context.Context
@@ -57,26 +61,7 @@ func main() {
 	defer a.cancel()
 	s, loadErr := settings.Load()
 	a.settings = s
-	err := (MainWindow{AssignTo: &a.mw, Title: "DaisText", MinSize: Size{Width: 720, Height: 200}, Size: Size{Width: 920, Height: 250}, Layout: VBox{}, Children: []Widget{
-		Composite{Layout: HBox{}, Children: []Widget{
-			PushButton{AssignTo: &a.open, Text: "Open DAISY &folder…", Visible: s.ShowFolderImport, OnClicked: a.openFolder},
-			PushButton{AssignTo: &a.openZIP, Text: "Open &ZIP…", Visible: s.ShowZIPImport, OnClicked: a.openBook},
-			PushButton{AssignTo: &a.preferences, Text: "&Settings…", OnClicked: a.editSettings},
-			PushButton{AssignTo: &a.check, Text: "Check for &updates…", OnClicked: func() { a.checkUpdates(true) }},
-			PushButton{Text: "Abou&t…", OnClicked: a.showAbout},
-			HSpacer{},
-		}},
-		Label{AssignTo: &a.welcome, Text: "Open a DAISY folder or ZIP to select sections and convert them.\r\nFor newspaper emails with separate attachments, save the OPF, NCX, SMIL and XML files together in one folder.\r\nYou can hide either Open option in Settings. Converted files default to your Downloads folder."},
-		Composite{AssignTo: &a.bookPanel, Visible: false, Layout: VBox{}, StretchFactor: 1, Children: []Widget{
-			Label{Text: "&Sections (Right and Left expand or collapse, Space toggles a branch)"},
-			TreeView{AssignTo: &a.tree, Accessibility: Accessibility{Name: "Sections in reading order", Description: "Right and Left expand or collapse branches. Space toggles the section and its subsections."}, OnCurrentItemChanged: a.showPreview, StretchFactor: 3},
-			Composite{Layout: HBox{}, Children: []Widget{PushButton{Text: "Select &all", OnClicked: func() { a.selectAll(true) }}, PushButton{Text: "Select &none", OnClicked: func() { a.selectAll(false) }}, PushButton{Text: "Toggle selected &branch", OnClicked: a.toggleBranch}, HSpacer{}}},
-			CheckBox{AssignTo: &a.reporterCleanup, Text: "Skip &reporter contact details and bios", Visible: false, OnCheckedChanged: a.showPreview},
-			Label{Text: "&Preview of highlighted section:"}, TextEdit{AssignTo: &a.preview, Accessibility: Accessibility{Name: "Section preview"}, ReadOnly: true, VScroll: true, StretchFactor: 2},
-			Composite{Layout: HBox{}, Children: []Widget{Label{Text: "Output &format:"}, ComboBox{AssignTo: &a.format, Accessibility: Accessibility{Name: "Output format"}, Model: formats, CurrentIndex: 0}, PushButton{AssignTo: &a.convert, Text: "&Convert selected…", Enabled: false, OnClicked: a.convertBook}, HSpacer{}}},
-		}},
-		Label{AssignTo: &a.status, Text: "Open a text-bearing DAISY folder or ZIP to begin. Conversion stays on this computer."},
-	}}).Create()
+	err := a.createMainWindow()
 	if err != nil {
 		walk.MsgBox(nil, "DaisText", err.Error(), walk.MsgBoxIconError)
 		return
@@ -91,6 +76,7 @@ func main() {
 			a.format.SetCurrentIndex(i)
 		}
 	}
+	a.showMainWindow()
 	a.mw.Closing().Attach(func(_ *bool, _ walk.CloseReason) { a.cancel() })
 	if loadErr != nil {
 		a.failure(loadErr)
@@ -107,7 +93,7 @@ func main() {
 			select {
 			case <-time.After(2 * time.Second):
 				a.mw.Synchronize(func() {
-					if a.ctx.Err() == nil && !a.busy {
+					if a.ctx.Err() == nil && !a.busy && win.IsWindowEnabled(a.mw.Handle()) {
 						a.checkUpdates(false)
 					}
 				})
@@ -119,6 +105,37 @@ func main() {
 	a.cancel()
 	// Let canceled conversions remove their temporary source/output files.
 	a.workers.Wait()
+}
+
+func (a *app) createMainWindow() error {
+	return (MainWindow{AssignTo: &a.mw, Title: "DaisText", Visible: false, MenuItems: a.menus(), MinSize: Size{Width: 720, Height: 200}, Size: Size{Width: 920, Height: 250}, Layout: VBox{}, Children: []Widget{
+		Composite{Layout: HBox{}, Children: []Widget{
+			PushButton{AssignTo: &a.open, Text: "Open DAISY &folder…", Visible: a.settings.ShowFolderImport, OnClicked: a.openFolder},
+			PushButton{AssignTo: &a.openZIP, Text: "Open &ZIP…", Visible: a.settings.ShowZIPImport, OnClicked: a.openBook},
+			PushButton{AssignTo: &a.preferences, Text: "&Settings…", OnClicked: a.editSettings},
+			PushButton{AssignTo: &a.check, Text: "Check for &updates…", OnClicked: func() { a.checkUpdates(true) }},
+			HSpacer{},
+		}},
+		Label{AssignTo: &a.welcome, Text: "Open a DAISY folder or ZIP to select sections and convert them.\r\nFor newspaper emails with separate attachments, save the OPF, NCX, SMIL and XML files together in one folder.\r\nYou can hide either Open option in Settings. Converted files default to your Downloads folder."},
+		Composite{AssignTo: &a.bookPanel, Visible: false, Layout: VBox{}, StretchFactor: 1, Children: []Widget{
+			Label{Text: "&Sections (Right and Left expand or collapse, Space toggles a branch)"},
+			TreeView{AssignTo: &a.tree, Accessibility: Accessibility{Name: "Sections in reading order", Description: "Right and Left expand or collapse branches. Space toggles the section and its subsections."}, OnCurrentItemChanged: a.showPreview, StretchFactor: 3},
+			Composite{Layout: HBox{}, Children: []Widget{PushButton{Text: "Select &all", OnClicked: func() { a.selectAll(true) }}, PushButton{Text: "Select &none", OnClicked: func() { a.selectAll(false) }}, PushButton{Text: "Toggle selected &branch", OnClicked: a.toggleBranch}, HSpacer{}}},
+			CheckBox{AssignTo: &a.reporterCleanup, Text: "Skip &reporter contact details and bios", Visible: false, OnCheckedChanged: a.showPreview},
+			Label{Text: "&Preview of highlighted section:"}, TextEdit{AssignTo: &a.preview, Accessibility: Accessibility{Name: "Section preview"}, ReadOnly: true, VScroll: true, StretchFactor: 2},
+			Composite{Layout: HBox{}, Children: []Widget{Label{Text: "Output &format:"}, ComboBox{AssignTo: &a.format, Accessibility: Accessibility{Name: "Output format"}, Model: formats, CurrentIndex: 0}, PushButton{AssignTo: &a.convert, Text: "&Convert selected…", Enabled: false, OnClicked: a.convertBook}, PushButton{AssignTo: &a.speak, Text: "Convert to spe&ech…", Enabled: false, OnClicked: a.speakBook}, HSpacer{}}},
+		}},
+		Label{AssignTo: &a.status, Text: "Open a text-bearing DAISY folder or ZIP to begin. Text exports stay on this computer."},
+	}}).Create()
+}
+
+func (a *app) showMainWindow() {
+	a.mw.Show()
+	if a.settings.ShowFolderImport {
+		a.open.SetFocus()
+	} else {
+		a.openZIP.SetFocus()
+	}
 }
 
 func (a *app) startWorker(work func()) {
@@ -143,7 +160,10 @@ func (a *app) setBusy(v bool, message string) {
 	a.openZIP.SetEnabled(!v)
 	a.preferences.SetEnabled(!v)
 	a.check.SetEnabled(!v)
-	a.convert.SetEnabled(!v && a.model != nil)
+	a.setBookCommands(!v && a.model != nil)
+	for _, command := range a.commands {
+		command.SetEnabled(!v)
+	}
 	a.tree.SetEnabled(!v)
 	a.reporterCleanup.SetEnabled(!v)
 	a.status.SetText(message)
@@ -171,6 +191,9 @@ func (a *app) background(message string, work func() error, done func()) {
 	})
 }
 func (a *app) openFolder() {
+	if a.busy {
+		return
+	}
 	d := walk.FileDialog{Title: "Choose the folder containing the DAISY OPF or ncc.html"}
 	if ok, e := d.ShowBrowseFolder(a.mw); e != nil {
 		a.failure(e)
@@ -179,6 +202,9 @@ func (a *app) openFolder() {
 	}
 }
 func (a *app) openBook() {
+	if a.busy {
+		return
+	}
 	d := walk.FileDialog{Title: "Open DAISY book", Filter: "DAISY books (*.zip;*.daisy)|*.zip;*.daisy|All files (*.*)|*.*"}
 	ok, e := d.ShowOpen(a.mw)
 	if e != nil {
@@ -196,7 +222,7 @@ func (a *app) load(p string) {
 		if err := m.attach(a.tree); err != nil {
 			a.bookPanel.SetVisible(false)
 			a.welcome.SetVisible(true)
-			a.convert.SetEnabled(false)
+			a.setBookCommands(false)
 			a.failure(err)
 			return
 		}
@@ -209,11 +235,12 @@ func (a *app) load(p string) {
 			a.mw.SetMinMaxSize(walk.Size{Width: 720, Height: 540}, walk.Size{})
 			a.mw.SetSize(walk.Size{Width: 1000, Height: 760})
 		}
-		a.convert.SetEnabled(true)
+		a.setBookCommands(true)
 		a.mw.SetTitle(b.Title + " — DaisText")
 		a.status.SetText(fmt.Sprintf("%d sections loaded. Uncheck a section to omit it and its subsections.", len(b.Sections)))
 		if len(b.Sections) > 0 {
 			a.tree.SetCurrentItem(m.roots[0])
+			a.tree.SetFocus()
 			a.showPreview()
 		}
 	})
@@ -278,6 +305,9 @@ func (a *app) convertBook() {
 	})
 }
 func (a *app) editSettings() {
+	if a.busy {
+		return
+	}
 	var dlg *walk.Dialog
 	var auto, showZIP, showFolder, normalizeForSpeech *walk.CheckBox
 	var typst, louis, table, folder *walk.LineEdit
@@ -301,7 +331,7 @@ func (a *app) editSettings() {
 		CheckBox{AssignTo: &auto, Text: "Automatically check for updates at &startup (ask before installing)", Checked: s.AutoUpdate},
 		CheckBox{AssignTo: &showZIP, Text: "Show Open &ZIP", Checked: s.ShowZIPImport},
 		CheckBox{AssignTo: &showFolder, Text: "Show Open DAISY &folder", Checked: s.ShowFolderImport},
-		CheckBox{AssignTo: &normalizeForSpeech, Text: "Normalize English exports for &speech (TXT, Markdown, HTML, PDF)", Checked: s.Tools.NormalizeForSpeech},
+		CheckBox{AssignTo: &normalizeForSpeech, Text: "Normalize English text for &speech (TXT, Markdown, HTML, PDF, WAV)", Checked: s.Tools.NormalizeForSpeech},
 		Label{Text: "&Default output folder (blank: Downloads):"}, Composite{Layout: HBox{}, Children: []Widget{LineEdit{AssignTo: &folder, Accessibility: Accessibility{Name: "Default output folder"}, Text: s.OutputDirectory}, PushButton{Text: "Browse…", OnClicked: func() { a.pickFolder(dlg, folder) }}, PushButton{Text: "Use Downloads", OnClicked: func() { folder.SetText(settings.DownloadsDirectory()) }}}},
 		Label{Text: "&Typst executable (blank: bundled tool, then PATH):"}, Composite{Layout: HBox{}, Children: []Widget{LineEdit{AssignTo: &typst, Accessibility: Accessibility{Name: "Typst executable"}, Text: s.Tools.TypstPath}, PushButton{Text: "Browse…", OnClicked: func() { a.pickTool(dlg, typst) }}}},
 		Label{Text: "&Liblouis lou_translate executable (blank: bundled tool, then PATH):"}, Composite{Layout: HBox{}, Children: []Widget{LineEdit{AssignTo: &louis, Accessibility: Accessibility{Name: "Liblouis executable"}, Text: s.Tools.LouisPath}, PushButton{Text: "Browse…", OnClicked: func() { a.pickTool(dlg, louis) }}}},
@@ -315,7 +345,7 @@ func (a *app) editSettings() {
 		}},
 		Composite{Layout: Grid{Columns: 4}, Children: []Widget{Label{Text: "&Cells per line:"}, NumberEdit{AssignTo: &cells, Accessibility: Accessibility{Name: "Cells per line"}, Value: float64(s.Tools.CellsPerLine), MinValue: 10, MaxValue: 120, Decimals: 0}, Label{Text: "Lines per &page:"}, NumberEdit{AssignTo: &lines, Accessibility: Accessibility{Name: "Lines per page"}, Value: float64(s.Tools.LinesPerPage), MinValue: 5, MaxValue: 100, Decimals: 0}}},
 		Label{Text: "PDF requires Typst 0.14+. BRF requires Liblouis and tables; translation runs locally.\r\nManual update checks remain available when automatic checks are off."},
-		Composite{Layout: HBox{}, Children: []Widget{HSpacer{}, PushButton{AssignTo: &save, Text: "&Save", OnClicked: func() {
+		Composite{Layout: HBox{}, Children: []Widget{PushButton{Text: "Speech se&ttings…", OnClicked: func() { a.editSpeechSettings(dlg) }}, HSpacer{}, PushButton{AssignTo: &save, Text: "&Save", OnClicked: func() {
 			s.AutoUpdate = auto.Checked()
 			s.ShowZIPImport = showZIP.Checked()
 			s.ShowFolderImport = showFolder.Checked()
@@ -354,6 +384,7 @@ func (a *app) editSettings() {
 			}
 			s.Tools.CellsPerLine = int(cells.Value())
 			s.Tools.LinesPerPage = int(lines.Value())
+			s.Speech = a.settings.Speech
 			if e := settings.Save(s); e != nil {
 				a.failure(e)
 				return
