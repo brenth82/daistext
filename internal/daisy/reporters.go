@@ -8,8 +8,22 @@ import (
 var (
 	reporterEmail  = regexp.MustCompile(`(?i)\b[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}\b`)
 	reporterHandle = regexp.MustCompile(`(?:^|\s)@[a-zA-Z0-9_]+\b`)
+	reporterPhone  = regexp.MustCompile(`(?:\+?1[-. ]?)?(?:\([0-9]{3}\)[-. ]?|[0-9]{3}[-. ])[0-9]{3}[-. ][0-9]{4}\b`)
 	reporterName   = regexp.MustCompile(`^[\p{Lu}][\p{L}.'’\-]+(?: [\p{Lu}][\p{L}.'’\-]+){1,3}$`)
-	reporterBio    = regexp.MustCompile(`^[\p{Lu}][\p{L}.'’\-]+(?: [\p{Lu}][\p{L}.'’\-]+){1,3} (?i:is (?:an? |the )(?:[\p{L}\-]+ ){0,5}(?:reporter|columnist|journalist|correspondent) (?:for|at|with) )`)
+	// A name is one to four capitalized words, matching reporterName.
+	reporterBio = regexp.MustCompile(`^[\p{Lu}][\p{L}.'’\-]+(?: [\p{Lu}][\p{L}.'’\-]+){1,3} (?i:is (?:an? |the )(?:[\p{L}\-]+ ){0,5}(?:reporter|columnist|journalist|correspondent|writer|editor|photographer|producer|contributor) (?:for|at|with) )`)
+	// "Jane Example covers city hall for the Daily Example."
+	reporterCovers = regexp.MustCompile(`^[\p{Lu}][\p{L}.'’\-]+(?: [\p{Lu}][\p{L}.'’\-]+){1,3} (?i:covers|reports on|writes about) .{1,100}? (?i:for|at|with) (?:the )?[\p{Lu}]`)
+	// "Jane Example contributed to this report." / "Jane Example and John Sample contributed reporting."
+	reporterContributed = regexp.MustCompile(`^[\p{Lu}][\p{L}.'’\-]+(?: [\p{Lu}][\p{L}.'’\-]+){1,3}(?: (?i:and) [\p{Lu}][\p{L}.'’\-]+(?: [\p{Lu}][\p{L}.'’\-]+){1,3})? (?i:contributed) (?:(?i:to this) (?:(?i:report|story|article))|(?i:reporting))\.?$`)
+	// "Contact Jane Example at ...", "Reach her at ...", "Email us at ..."
+	reporterContact = regexp.MustCompile(`^(?i:contact|reach|call|email|write to) (?:[\p{Lu}][\p{L}.'’\-]+(?: [\p{Lu}][\p{L}.'’\-]+){1,3}|(?i:her|him|them|us|the reporter|the newsroom)) (?i:at) `)
+	// "Jane Example can be reached at ..." / "She may be reached at ..."
+	reporterReached = regexp.MustCompile(`(?i)(?:can|may) be reached at `)
+	// "Follow Jane Example on X" / "Follow her on Facebook" / "Follow @jane on ..."
+	reporterFollow = regexp.MustCompile(`^(?i:follow) (?:[\p{Lu}][\p{L}.'’\-]+(?: [\p{Lu}][\p{L}.'’\-]+){1,3}|(?i:her|him|them|us)|@[\p{L}\p{N}_]+) (?i:on) (?:(?i:x|twitter|facebook|instagram|bluesky|mastodon|threads|tiktok|youtube))\b`)
+	// "Send news tips to ..." / "News tips can be sent to ..."
+	reporterTips = regexp.MustCompile(`(?i)^(send (?:news )?tips to|(?:news )?tips can be sent to) `)
 )
 
 // SectionBlocks supplies the same text to preview and export.
@@ -65,14 +79,42 @@ func isReporterFooter(text string) bool {
 	if len(text) > 500 {
 		return false
 	}
-	if reporterBio.MatchString(text) {
+	// Credit lines that are the whole block, optionally dashed or punctuated.
+	switch strings.Trim(strings.ToLower(text), " .—–-") {
+	case "staff reports", "staff report", "from staff reports",
+		"compiled from staff reports", "wire reports", "from wire reports":
+		return true
+	}
+	if reporterBio.MatchString(text) || reporterCovers.MatchString(text) ||
+		reporterContributed.MatchString(text) {
+		return true
+	}
+	hasContact := reporterEmail.MatchString(text) || reporterPhone.MatchString(text)
+	if hasContact && (reporterContact.MatchString(text) || reporterReached.MatchString(text) ||
+		reporterTips.MatchString(text)) {
 		return true
 	}
 	lower := strings.ToLower(text)
-	if reporterEmail.MatchString(text) &&
-		(strings.HasPrefix(lower, "contact ") || strings.HasPrefix(lower, "reach ") ||
-			strings.HasPrefix(lower, "email ") || strings.Contains(lower, " can be reached at ")) {
+	if strings.HasPrefix(lower, "email ") && reporterEmail.MatchString(text) {
 		return true
 	}
-	return strings.HasPrefix(lower, "follow ") && reporterHandle.MatchString(text)
+	if reporterFollow.MatchString(text) ||
+		(strings.HasPrefix(lower, "follow ") && reporterHandle.MatchString(text) &&
+			!strings.HasPrefix(lower, "follow the ")) {
+		return true
+	}
+	// A short name-and-contact line, such as "Jane Example, jane@example.com"
+	// or "Jane Example | @janeexample".
+	if len(text) <= 120 && (hasContact || reporterHandle.MatchString(text)) {
+		if name, _, found := strings.Cut(text, ","); found && reporterName.MatchString(strings.TrimSpace(name)) {
+			return true
+		}
+		if name, _, found := strings.Cut(text, "|"); found && reporterName.MatchString(strings.TrimSpace(name)) {
+			return true
+		}
+	}
+	// A block that is only an email address or phone number.
+	trimmed := strings.Trim(text, " .")
+	return reporterEmail.MatchString(trimmed) && len(trimmed) <= 60 && !strings.Contains(trimmed, " ") ||
+		reporterPhone.MatchString(trimmed) && len(trimmed) <= 20
 }

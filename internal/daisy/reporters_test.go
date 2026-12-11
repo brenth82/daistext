@@ -55,3 +55,54 @@ func TestReporterCleanupOnlyRemovesTrailingDetails(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestReporterFooterPatterns(t *testing.T) {
+	strip := []string{
+		"Jane Example is a staff writer for The Daily Example. She covers city hall.",
+		"Jane Example covers city hall for the Daily Example.",
+		"Jane Example reports on schools and housing for The Daily Example.",
+		"Jane Example writes about disability issues at the Daily Example.",
+		"Contact Jane Example at jane@example.com or 920-555-0100.",
+		"Reach Jane Example at 920-555-0100.",
+		"Call Jane Example at (920) 555-0100 with tips.",
+		"Jane Example can be reached at jane@example.com.",
+		"She may be reached at 920-555-0100.",
+		"Send news tips to tips@example.com.",
+		"Follow Jane Example on Facebook for updates.",
+		"Follow her on X at @janeexample.",
+		"Follow @janeexample for school board coverage.",
+		"Jane Example, jane@example.com",
+		"Jane Example | @janeexample",
+		"jane@example.com",
+		"Jane Example contributed to this report.",
+		"Jane Example and John Sample contributed reporting.",
+		"Staff reports",
+		"— Compiled from staff reports.",
+		"From wire reports",
+	}
+	for _, footer := range strip {
+		blocks := []Block{{"The story ends here.", 0}, {footer, 0}}
+		if got := withoutReporterFooter(blocks); len(got) != 1 {
+			t.Errorf("footer %q was not stripped: %+v", footer, got)
+		}
+	}
+
+	keep := []string{
+		"Jane Example covers the city council meetings every Tuesday.",
+		"Jane Example is a nurse for the county clinic.",
+		"Residents can contact the city clerk at clerk@example.org about permits.",
+		"The mayor said residents should call 920-555-0100 to report potholes.",
+		"Follow the trail markers to the overlook, the guide said.",
+		"The memo was sent to jane@example.com on Monday.",
+		"Staff members reported that the building had reopened.",
+		"The committee contributed to this report on housing.",
+		"Jane Example joined the council in 2019 and now leads it.",
+		"Tickets cost $10. Contact the box office for group rates.",
+	}
+	for _, body := range keep {
+		blocks := []Block{{"The story ends here.", 0}, {body, 0}}
+		if got := withoutReporterFooter(blocks); len(got) != 2 {
+			t.Errorf("body text %q was stripped: %+v", body, got)
+		}
+	}
+}

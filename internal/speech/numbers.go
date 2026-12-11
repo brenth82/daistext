@@ -32,11 +32,15 @@ var numericRules = []struct {
 	{`[0-9]+(?:\.[0-9]+){2,}`, unchanged},
 	{`(?:\+?1[-. ]?)?(?:\([0-9]{3}\)[-. ]?|[0-9]{3}[-. ])[0-9]{3}[-. ][0-9]{4}`, speakPhone},
 	{numericDate, speakNumericDate},
+	{`(?i:` + months + `)\.? +[0-9]{4}\b`, speakMonthYear},
 	{`(?i:` + months + `)\.? +[0-9]{1,2}` + suffix + `?\b(?:,? +[0-9]{4}\b)?`, speakNamedDate},
 	{numericClock + `(?::[0-9]{2}| *` + meridiem + `)?|[0-9]{1,2} *` + meridiem, speakTime},
 	{digits + `/\s*` + digits, speakFraction},
-	{`[+-]?[$€£¥] *` + decimal, speakCurrency},
+	{`[+-]?[$€£¥] *` + decimal + `(?: +(?i:thousand|million|billion|trillion)\b)?`, speakCurrency},
 	{digits + suffix, speakOrdinal},
+	{`(?i:from) +[0-9]{4} +(?i:to) +[0-9]{4}\b|(?i:between) +[0-9]{4} +(?i:and) +[0-9]{4}\b`, speakYearSpan},
+	{`[0-9]{4} *[–—-] *(?:[0-9]{4}|[0-9]{2})\b`, speakYearRange},
+	{`(?i:in|since|until|from|by|before|after|during|fiscal year|year) +[0-9]{4}\b`, speakYearContext},
 	{signed + ` *[–—-] *` + signed + `(?: *` + measure + `)?`, speakRange},
 	{signed + ` *` + measure, speakQuantity},
 	{signed, speakNumber},
@@ -264,7 +268,7 @@ func speakDate(token string, month time.Month, day, year int) string {
 	}
 	spoken := month.String() + " " + ordinal(day)
 	if year != 0 {
-		spoken += ", " + cardinal(year)
+		spoken += ", " + speakYear(year)
 	}
 	return spoken
 }
@@ -300,6 +304,93 @@ func speakTime(token string) string {
 	return spoken
 }
 
+// speakYear reads a year the way people say it: 2026 is "twenty twenty-six",
+// 1905 is "nineteen oh five", 2000 is "two thousand".
+func speakYear(year int) string {
+	switch {
+	case year == 2000:
+		return "two thousand"
+	case year%100 == 0:
+		return cardinal(year/100) + " hundred"
+	case year > 2000 && year < 2010:
+		return "two thousand " + cardinal(year%100)
+	case year%100 < 10:
+		return cardinal(year/100) + " oh " + cardinal(year%100)
+	default:
+		return cardinal(year/100) + " " + cardinal(year%100)
+	}
+}
+
+func plausibleYear(year int) bool { return year >= 1000 && year <= 2999 }
+
+// matchCase capitalizes spoken when the original token was capitalized, so
+// a sentence starting "In 2026" keeps its capital.
+func matchCase(original, spoken string) string {
+	if original != "" && spoken != "" && original[0] >= 'A' && original[0] <= 'Z' {
+		return strings.ToUpper(spoken[:1]) + spoken[1:]
+	}
+	return spoken
+}
+
+var monthYearPattern = regexp.MustCompile(`^(` + months + `)\.? +([0-9]{4})$`)
+
+func speakMonthYear(token string) string {
+	parts := monthYearPattern.FindStringSubmatch(token)
+	year, _ := strconv.Atoi(parts[2])
+	if !plausibleYear(year) {
+		return token
+	}
+	monthName := strings.ToLower(parts[1][:3])
+	for month := time.January; month <= time.December; month++ {
+		if strings.EqualFold(month.String()[:3], monthName) {
+			return month.String() + " " + speakYear(year)
+		}
+	}
+	return token
+}
+
+var yearSpanPattern = regexp.MustCompile(`(?i)^(from|between) +([0-9]{4}) +(to|and) +([0-9]{4})$`)
+
+func speakYearSpan(token string) string {
+	parts := yearSpanPattern.FindStringSubmatch(token)
+	first, _ := strconv.Atoi(parts[2])
+	last, _ := strconv.Atoi(parts[4])
+	if !plausibleYear(first) || !plausibleYear(last) {
+		return token
+	}
+	return matchCase(parts[1], strings.ToLower(parts[1])) + " " + speakYear(first) + " " +
+		strings.ToLower(parts[3]) + " " + speakYear(last)
+}
+
+var yearRangePattern = regexp.MustCompile(`^([0-9]{4}) *[–—-] *([0-9]{4}|[0-9]{2})$`)
+
+func speakYearRange(token string) string {
+	parts := yearRangePattern.FindStringSubmatch(token)
+	first, _ := strconv.Atoi(parts[1])
+	last, _ := strconv.Atoi(parts[2])
+	if len(parts[2]) == 2 {
+		last += first / 100 * 100
+		if last < first {
+			last += 100
+		}
+	}
+	if !plausibleYear(first) || !plausibleYear(last) {
+		return token
+	}
+	return speakYear(first) + " to " + speakYear(last)
+}
+
+var yearContextPattern = regexp.MustCompile(`(?i)^(in|since|until|from|by|before|after|during|fiscal year|year) +([0-9]{4})$`)
+
+func speakYearContext(token string) string {
+	parts := yearContextPattern.FindStringSubmatch(token)
+	year, _ := strconv.Atoi(parts[2])
+	if !plausibleYear(year) {
+		return token
+	}
+	return matchCase(parts[1], strings.ToLower(parts[1])) + " " + speakYear(year)
+}
+
 type wordForms struct {
 	singular, plural string
 }
@@ -310,6 +401,8 @@ var currencies = map[rune][2]wordForms{
 	'£': {{"pound", "pounds"}, {"penny", "pence"}},
 	'¥': {{"yen", "yen"}, {"sen", "sen"}},
 }
+
+var currencyScale = regexp.MustCompile(`(?i) +(thousand|million|billion|trillion)$`)
 
 func speakCurrency(token string) string {
 	sign := ""
@@ -322,6 +415,11 @@ func speakCurrency(token string) string {
 	symbol, size := utf8.DecodeRuneInString(raw)
 	amount := strings.TrimSpace(raw[size:])
 	names := currencies[symbol]
+	if scale := currencyScale.FindStringSubmatchIndex(amount); scale != nil {
+		// "$5 million" is five million dollars, not five dollars million.
+		return sign + speakNumber(amount[:scale[0]]) + " " +
+			strings.ToLower(amount[scale[2]:scale[3]]) + " " + names[0].plural
+	}
 	whole, fraction, _ := strings.Cut(strings.ReplaceAll(amount, ",", ""), ".")
 	major, err := strconv.Atoi(whole)
 	if err != nil || (len(fraction) > 2 && strings.Trim(fraction[2:], "0") != "") {

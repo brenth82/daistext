@@ -25,7 +25,10 @@ func main() {
 	if *list {
 		fmt.Println(b.Title)
 		for i, s := range b.Sections {
-			fmt.Printf("%d\t%s%s (%d blocks)\n", i, strings.Repeat("  ", s.Depth), s.Title, len(s.Blocks))
+			fmt.Printf("%d\t%s%s\t%d blocks\t%d words\t%.1f min\t%d subtree words\t%.1f subtree min\n",
+				i, strings.Repeat("  ", s.Depth), s.Title, len(s.Blocks),
+				s.WordCount(), s.ListeningMinutes(),
+				b.SubtreeWordCount(i), b.SubtreeListeningMinutes(i))
 		}
 		return
 	}
