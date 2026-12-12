@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/brenth82/daistext/internal/export"
 	"github.com/brenth82/daistext/internal/settings"
@@ -129,7 +130,7 @@ func (a *app) speakBook() {
 		return
 	}
 	normalize := a.settings.Tools.NormalizeForSpeech && speech.SupportsLanguage(book.Language)
-	a.runSpeechConversion(d.FilePath, func(ctx context.Context, report func(int, int)) error {
+	a.runSpeechConversion(d.FilePath, func(ctx context.Context, report func(int, int), status func(string)) error {
 		if normalize {
 			for i := range blocks {
 				if err := ctx.Err(); err != nil {
@@ -137,6 +138,10 @@ func (a *app) speakBook() {
 				}
 				blocks[i].Text = speech.Normalize(blocks[i].Text)
 			}
+		}
+		client.OnRetry = func(part, total, attempt, maxAttempts int, err error, delay time.Duration) {
+			status(fmt.Sprintf("Speech server did not answer for part %d of %d; retrying (attempt %d of %d)…",
+				part, total, attempt, maxAttempts))
 		}
 		return client.Write(ctx, d.FilePath, export.Text(blocks), voice, report)
 	})
@@ -208,7 +213,7 @@ func (a *app) chooseVoice(client speech.Client) (string, bool) {
 	return selection, accepted
 }
 
-func (a *app) runSpeechConversion(path string, convert func(context.Context, func(int, int)) error) {
+func (a *app) runSpeechConversion(path string, convert func(context.Context, func(int, int), func(string)) error) {
 	var dlg *walk.Dialog
 	var status *walk.LineEdit
 	var cancelButton *walk.PushButton
@@ -248,6 +253,12 @@ func (a *app) runSpeechConversion(path string, convert func(context.Context, fun
 				a.mw.Synchronize(func() {
 					if !finished && ctx.Err() == nil {
 						setSpeechStatus(status, fmt.Sprintf("Generating speech, part %d of %d…", part, total))
+					}
+				})
+			}, func(message string) {
+				a.mw.Synchronize(func() {
+					if !finished && ctx.Err() == nil {
+						setSpeechStatus(status, message)
 					}
 				})
 			})

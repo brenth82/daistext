@@ -117,6 +117,31 @@ The progress dialog reports the current part and total. Press Alt+P to focus the
 progress field or Esc to cancel. A canceled or failed conversion leaves any
 existing output file intact.
 
+Speech requests allow ten minutes each, since a serverless endpoint may need
+that long to start and load its model. A part that times out, hits a network
+error, or gets an HTTP 408, 429, or 5xx response is retried up to three
+times with a short wait between attempts, honoring a server `Retry-After`
+hint; the progress dialog and the CLI report each retry. Other errors, such
+as a rejected API key, fail immediately.
+
+The CLI converts to speech with `-format wav`:
+
+```powershell
+./dist/daistext-cli.exe -input C:\books\book.zip -sections 5,2 -format wav -output C:\books\selected.wav
+```
+
+Speech settings resolve in this order: the `-speech-endpoint`,
+`-speech-model`, and `-voice` flags, then the `DAISTEXT_SPEECH_ENDPOINT`,
+`DAISTEXT_SPEECH_MODEL`, and `DAISTEXT_SPEECH_VOICE` environment variables,
+then the endpoint and model saved by the app. There is no API key flag, since
+flags are visible in the process list; the key comes from
+`DAISTEXT_SPEECH_API_KEY` or the saved key, which Windows encrypts for your
+account and only Windows can read back. On other systems, set the environment
+variables. A blank endpoint means OpenAI and requires a key; a custom server
+may need none. The speech normalization setting and its
+`-normalize-for-speech` override apply to WAV exports as they do in the app,
+and progress is reported on standard error.
+
 ## Build and package
 
 Install Go 1.25 or newer, Git and PowerShell. No C compiler or Windows SDK is
